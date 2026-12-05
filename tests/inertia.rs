@@ -1116,3 +1116,167 @@ async fn page_with_status_preserves_page_type_for_document_and_inertia_visits() 
         .component("Errors/TooManyAttempts")
         .equals("seconds", 30);
 }
+
+mod typed {
+    use laravel::inertia::{self, Deferred, Inertia, Lazy, Optional, Page, Props};
+    use serde::Serialize;
+
+    use super::*;
+
+    /// A post's page, whose props name themselves in camelCase.
+    #[derive(Debug, Serialize, Inertia)]
+    #[inertia("Posts/Show")]
+    #[serde(rename_all = "camelCase")]
+    pub struct ShowProps {
+        pub title: String,
+        pub can_edit: bool,
+        pub comment_count: Deferred<u32>,
+        pub related_posts: Optional<Vec<String>>,
+    }
+
+    #[derive(Debug, Serialize, Inertia)]
+    #[inertia(shared)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SharedProps {
+        pub app_name: &'static str,
+        pub cart_count: Lazy<usize>,
+    }
+
+    #[derive(Debug, Serialize)]
+    pub struct Nested {
+        pub count: Deferred<u32>,
+    }
+
+    #[derive(Debug, Serialize, Inertia)]
+    #[inertia("Posts/Nested")]
+    pub struct NestedProps {
+        pub nested: Nested,
+    }
+
+    struct TypedSharing;
+
+    impl inertia::Middleware for TypedSharing {
+        fn version(&self) -> Option<String> {
+            Some("1".to_owned())
+        }
+
+        async fn share(&self, request: &Request) -> laravel::Result<Props> {
+            let session = request.session()?.clone();
+
+            Ok(SharedProps {
+                app_name: "Typed",
+                cart_count: inertia::lazy(async move || session.get::<Vec<String>>("cart").unwrap_or_default().len())
+                    .into(),
+            }
+            .into())
+        }
+    }
+
+    fn show_props() -> ShowProps {
+        ShowProps {
+            title: "Hello".to_owned(),
+            can_edit: true,
+            comment_count: inertia::defer(async || 3).into(),
+            related_posts: inertia::optional(async || vec!["Goodbye".to_owned()]).into(),
+        }
+    }
+
+    async fn show(request: Request) -> laravel::Result<ShowProps> {
+        request.session()?.put("cart", ["Tea", "Cake"]);
+        Ok(show_props())
+    }
+
+    fn typed_app() -> Application {
+        Application::configure()
+            .replace_env(Env::default())
+            .with_config(|config, _| {
+                config.app.key = Some(Encrypter::generate_key(Cipher::Aes256Cbc));
+                config.session.driver = Driver::Memory;
+            })
+            .with_routing(|routing, _| {
+                routing.web(|route: &mut Router| {
+                    route.get("/posts/1", show);
+                    route.get("/posts/1/flashed", || async {
+                        Page::from(show_props())
+                            .flash("toast", "Welcome back!")
+                            .with_status(202)
+                    });
+                    route.get("/posts/nested", || async {
+                        NestedProps {
+                            nested: Nested {
+                                count: inertia::defer(async || 1).into(),
+                            },
+                        }
+                    });
+                    route.get("/posts/untyped", || async {
+                        inertia::render("Posts/Show", show_props())
+                    });
+                });
+            })
+            .with_middleware(|middleware, _| {
+                middleware.web(|web| {
+                    web.append(inertia::middleware(TypedSharing));
+                });
+            })
+            .create()
+    }
+
+    #[tokio::test]
+    async fn a_handler_returns_its_page_props_with_their_prop_behaviour() {
+        assert_eq!(ShowProps::COMPONENT, "Posts/Show");
+
+        let page = typed_app()
+            .get("/posts/1")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .await
+            .assert_ok()
+            .assert_page::<ShowProps>();
+
+        page.equals("title", "Hello")
+            .equals("canEdit", true)
+            .equals("appName", "Typed")
+            // A lazy shared prop resolves after the handler, so it sees the cart the handler stored...
+            .equals("cartCount", 2)
+            .missing("commentCount")
+            .missing("relatedPosts")
+            .deferred("default", &["commentCount"]);
+
+        page.load_deferred_props().await.equals("commentCount", 3);
+        page.reload_only(&["relatedPosts"])
+            .await
+            .equals("relatedPosts", ["Goodbye"]);
+    }
+
+    #[tokio::test]
+    async fn a_page_from_props_takes_flash_data_and_a_status() {
+        typed_app()
+            .get("/posts/1/flashed")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .await
+            .assert_status(202)
+            .assert_page::<ShowProps>()
+            .flash("toast", "Welcome back!")
+            .equals("title", "Hello");
+    }
+
+    #[tokio::test]
+    async fn typed_props_fail_where_their_behaviour_would_be_lost() {
+        // Inside another value, the prop can't keep its behaviour...
+        typed_app()
+            .get("/posts/nested")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .await
+            .assert_internal_server_error();
+
+        // `inertia::render` serializes the struct as it is, so its deferred props can't be sent...
+        typed_app()
+            .get("/posts/untyped")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .await
+            .assert_internal_server_error();
+    }
+}

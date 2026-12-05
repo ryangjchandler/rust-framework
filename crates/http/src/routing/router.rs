@@ -395,6 +395,7 @@ impl Router {
             scoped_bindings: self.attributes.scoped_bindings,
             target,
             arguments: H::__arguments(),
+            returns: H::__returns(),
             problem: None,
             handler,
             location: Location::caller(),
@@ -551,6 +552,8 @@ pub struct Route {
     pub(crate) target: Target,
     /// The types of the handler's arguments, for `wayfinder:generate`.
     pub(crate) arguments: Vec<TypeId>,
+    /// The name of the type the handler returns, for `wayfinder:generate`.
+    pub(crate) returns: &'static str,
     pub(crate) problem: Option<String>,
     pub(crate) handler: MethodRouter,
     pub(crate) location: &'static Location<'static>,

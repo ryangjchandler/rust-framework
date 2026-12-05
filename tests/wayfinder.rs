@@ -107,6 +107,14 @@ mod http {
         pub views: u64,
     }
 
+    /// The props that every page shares.
+    #[derive(Debug, Serialize, Wayfinder, laravel::inertia::Inertia)]
+    #[inertia(shared)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SharedProps {
+        pub app_name: String,
+    }
+
     /// A post as a list shows it, which shares its Rust name with the model.
     #[derive(Serialize, Wayfinder)]
     #[wayfinder(rename = "PostSummary")]
@@ -219,10 +227,11 @@ fn derived_types_follow_tagging_skipping_flattening_and_renames() {
 
 mod handlers {
     pub mod posts {
+        use laravel::inertia::{self, Deferred, Inertia, Lazy, Optional};
         use laravel::prelude::*;
         use laravel::routing::Params;
         use laravel::wayfinder::Wayfinder;
-        use serde::Deserialize;
+        use serde::{Deserialize, Serialize};
 
         use crate::http::{NewPost, PostFilters};
         use crate::models::Post;
@@ -252,6 +261,27 @@ mod handlers {
 
         pub async fn archive(Params(_params): Params<ArchiveParams>) -> &'static str {
             ""
+        }
+
+        #[derive(Debug, Serialize, Wayfinder, Inertia)]
+        #[inertia("Posts/Show")]
+        #[serde(rename_all = "camelCase")]
+        pub struct ShowProps {
+            pub post: Post,
+            pub can_edit: bool,
+            pub comments: Deferred<Vec<String>>,
+            pub related: Optional<Vec<String>>,
+            pub views: Lazy<u64>,
+        }
+
+        pub async fn page(post: Post) -> laravel::Result<ShowProps> {
+            Ok(ShowProps {
+                post,
+                can_edit: true,
+                comments: inertia::defer(async || Vec::<String>::new()).into(),
+                related: inertia::optional(async || Vec::<String>::new()).into(),
+                views: inertia::lazy(async || 0_u64).into(),
+            })
         }
 
         pub async fn feed() -> &'static str {
@@ -284,6 +314,7 @@ fn generated_app(base_path: &std::path::Path) -> laravel::Application {
                 route.get("/posts", posts::index);
                 route.post("/posts", posts::store);
                 route.get("/posts/{post}", posts::show);
+                route.get("/posts/{post}/page", posts::page);
                 route.put("/posts/{post:id}", posts::update);
                 route.get("/archive/{year?}/{month?}", posts::archive);
                 route.get("/feed", posts::feed);
@@ -314,10 +345,18 @@ async fn generate_writes_route_functions_types_and_enum_constants() {
         "VITE_API_URL=https://api.test\nDB_PASSWORD=secret\n",
     )
     .unwrap();
+    // A page component without a page file is reported, though it doesn't fail the command...
+    std::fs::create_dir_all(base.path().join("resources/js/pages/Posts")).unwrap();
     let app = generated_app(base.path());
     app.command(&format!("wayfinder:generate --path={}", directory.path().display()))
         .await
-        .assert_successful();
+        .assert_successful()
+        .assert_error_output_contains("`Posts/Show` has no page file");
+    std::fs::write(base.path().join("resources/js/pages/Posts/Show.tsx"), "").unwrap();
+    app.command(&format!("wayfinder:generate --path={}", directory.path().display()))
+        .await
+        .assert_successful()
+        .assert_error_output_missing("has no page file");
 
     let read = |path: &str| std::fs::read_to_string(directory.path().join(path)).unwrap();
     let posts = read("handlers/posts.ts");
@@ -355,6 +394,37 @@ async fn generate_writes_route_functions_types_and_enum_constants() {
     assert!(posts.contains("export const deleteMethod = "), "{posts}");
     assert!(posts.contains("formSafeOptions(\"delete\", options)"), "{posts}");
     assert!(!posts.contains("closure"), "{posts}");
+    // Page props are written next to their handler, with deferred and optional props optional,
+    // and a handler that returns them knows its page...
+    assert!(
+        posts.contains(
+            "export type ShowProps = {\n    post: Post;\n    canEdit: boolean;\n    comments?: string[];\n    related?: string[];\n    views: number;\n};"
+        ),
+        "{posts}"
+    );
+    assert!(
+        posts.contains(
+            " * @see wayfinder::handlers::posts::page\n * @route GET|HEAD /posts/{post}/page\n * @page Posts/Show\n */"
+        ),
+        "{posts}"
+    );
+    assert_eq!(posts.matches("@page").count(), 1, "{posts}");
+    // Each page is listed by its component, with the props that every page shares...
+    let inertia = read("inertia.ts");
+    assert!(
+        inertia.contains(
+            "import type { ShowProps } from \"./handlers/posts\";\nimport type { SharedProps } from \"./http\";\n"
+        ),
+        "{inertia}"
+    );
+    assert!(
+        inertia.contains("export type Pages = {\n    \"Posts/Show\": SharedProps & ShowProps;\n};"),
+        "{inertia}"
+    );
+    assert!(
+        inertia.contains("export type PageProps<Component extends keyof Pages> = Pages[Component];"),
+        "{inertia}"
+    );
     assert!(!posts.contains("webhook"), "{posts}");
     // The handler module's own types are next to its route functions...
     assert!(

@@ -46,6 +46,12 @@ pub trait TypeScript: 'static {
     fn __fields(_types: &mut Types) -> Option<Vec<__Field>> {
         None
     }
+
+    /// Whether a field of this type may be missing from the JSON, as a deferred page prop is.
+    #[doc(hidden)]
+    fn __optional() -> bool {
+        false
+    }
 }
 
 /// The named types that TypeScript types refer to, which `wayfinder:generate` writes to a file for
@@ -368,6 +374,30 @@ pub struct __Ignored {
 
 inventory::collect!(__Ignored);
 
+/// A struct of page props, which `#[derive(Inertia)]` registers with its page component, such as
+/// `Posts/Show`.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct __Page {
+    pub component: &'static str,
+    pub describe: fn(&mut Types) -> String,
+    /// Whether a handler that returns the type named this renders the page, as one that returns
+    /// the props or a `laravel::Result` of them does.
+    pub returned_as: fn(&str) -> bool,
+}
+
+inventory::collect!(__Page);
+
+/// A struct of props that `HandleInertiaRequests` shares with every page, which
+/// `#[derive(Inertia)]` registers for `#[inertia(shared)]`.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct __Shared {
+    pub describe: fn(&mut Types) -> String,
+}
+
+inventory::collect!(__Shared);
+
 #[doc(hidden)]
 pub mod __private {
     use std::fmt::Write as _;
@@ -397,6 +427,7 @@ pub mod __private {
     pub trait Typed {
         fn __typescript(&self, types: &mut Types) -> String;
         fn __fields(&self, types: &mut Types) -> Option<Vec<__Field>>;
+        fn __optional(&self) -> bool;
     }
 
     impl<T: TypeScript> Typed for Probe<T> {
@@ -407,11 +438,16 @@ pub mod __private {
         fn __fields(&self, types: &mut Types) -> Option<Vec<__Field>> {
             T::__fields(types)
         }
+
+        fn __optional(&self) -> bool {
+            T::__optional()
+        }
     }
 
     pub trait Untyped {
         fn __typescript(&self, types: &mut Types) -> String;
         fn __fields(&self, types: &mut Types) -> Option<Vec<__Field>>;
+        fn __optional(&self) -> bool;
     }
 
     impl<T> Untyped for &Probe<T> {
@@ -424,6 +460,10 @@ pub mod __private {
 
         fn __fields(&self, _: &mut Types) -> Option<Vec<__Field>> {
             None
+        }
+
+        fn __optional(&self) -> bool {
+            false
         }
     }
 

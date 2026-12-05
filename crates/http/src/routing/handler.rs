@@ -81,6 +81,13 @@ pub trait Handler<T>: Clone + Send + Sync + 'static {
     fn __arguments() -> Vec<TypeId> {
         Vec::new()
     }
+
+    /// The name of the type the handler returns, which tells `wayfinder:generate` the page that a
+    /// handler returning page props renders.
+    #[doc(hidden)]
+    fn __returns() -> &'static str {
+        ""
+    }
 }
 
 impl<F, Fut> Handler<()> for F
@@ -90,6 +97,10 @@ where
 {
     fn into_method_router(self, filter: MethodFilter) -> MethodRouter {
         axum::routing::on(filter, move || async move { self().await.into_response().into_http() })
+    }
+
+    fn __returns() -> &'static str {
+        type_name::<Fut::Output>()
     }
 }
 
@@ -111,6 +122,10 @@ macro_rules! handler {
 
             fn __arguments() -> Vec<TypeId> {
                 vec![$(TypeId::of::<$Part>(),)* TypeId::of::<$Last>()]
+            }
+
+            fn __returns() -> &'static str {
+                type_name::<Fut::Output>()
             }
         }
     };

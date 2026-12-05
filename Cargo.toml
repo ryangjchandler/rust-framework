@@ -76,7 +76,7 @@ required-features = ["database-sqlite"]
 [[test]]
 name = "wayfinder"
 path = "tests/wayfinder.rs"
-required-features = ["wayfinder", "database-sqlite"]
+required-features = ["wayfinder", "inertia", "database-sqlite"]
 
 [[test]]
 name = "testing_attribute"

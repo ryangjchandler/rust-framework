@@ -308,6 +308,13 @@ fn shape<'a>(
         } else {
             describe(ty)
         };
+        // A field whose type may be missing from the JSON, such as a deferred page prop, is
+        // optional too...
+        let optional = if optional {
+            quote!(true)
+        } else {
+            quote!((&::laravel::wayfinder::__private::Probe::<#ty>::new()).__optional())
+        };
         pushes.push(quote! {
             __fields.push(::laravel::wayfinder::__Field {
                 rust: ::std::string::String::from(#rust),

@@ -167,6 +167,8 @@ pub struct RouteTable {
     routes: Vec<RouteInfo>,
     /// The types of each route's handler arguments, in the order of `routes`.
     pub(crate) arguments: Vec<Vec<std::any::TypeId>>,
+    /// The name of the type each route's handler returns, in the order of `routes`.
+    pub(crate) returns: Vec<&'static str>,
     /// The application's crate for each route that one of its route files registered, in the
     /// order of `routes`.
     pub(crate) applications: Vec<Option<&'static str>>,
@@ -234,6 +236,7 @@ impl RouteTable {
         }
         self.routes.push(info);
         self.arguments.push(route.arguments.clone());
+        self.returns.push(route.returns);
         self.applications.push(route.application);
     }
 

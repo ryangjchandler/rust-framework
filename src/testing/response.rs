@@ -1249,6 +1249,34 @@ impl TestResponse {
         self.inertia_page()
     }
 
+    /// Assert that the response is the page that a struct of props renders, such as `ShowProps`
+    /// with `#[inertia("Posts/Show")]`, and return the page for assertions on its props.
+    ///
+    /// ```no_run
+    /// # use laravel::testing::MakesHttpRequests;
+    /// # use laravel::inertia::{Inertia, Page};
+    /// #[derive(serde::Serialize, Inertia)]
+    /// #[inertia("Posts/Show")]
+    /// pub struct ShowProps {
+    ///     pub title: String,
+    /// }
+    ///
+    /// # async fn test(app: laravel::Application) {
+    /// app.get("/posts/1").await.assert_page::<ShowProps>().has("title");
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics when the response isn't an Inertia page, or renders another component.
+    #[cfg(feature = "inertia")]
+    #[track_caller]
+    pub fn assert_page<P: crate::inertia::__Component>(&self) -> crate::inertia::AssertablePage {
+        let page = self.assert_inertia();
+        page.component(P::__COMPONENT);
+        page
+    }
+
     #[cfg(feature = "inertia")]
     fn has_inertia_page(&self) -> bool {
         self.header("x-inertia").is_some() || self.text().contains(r#"type="application/json">"#)

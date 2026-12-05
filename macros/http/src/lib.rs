@@ -7,10 +7,12 @@
 //! - `#[laravel::http::middleware]`
 //! - `laravel::routing::{resource!, debug_handler}`
 //! - `#[laravel::wayfinder(ignore)]`
+//! - `laravel::inertia::Inertia`
 
 mod auth_page;
 mod authenticatable;
 mod debug_handler;
+mod inertia;
 mod input;
 mod middleware;
 mod policy;
@@ -74,6 +76,11 @@ pub fn debug_handler(args: TokenStream, input: TokenStream) -> TokenStream {
         "`#[debug_handler]` goes on a handler function",
         |NoArguments, function| debug_handler::expand(function),
     )
+}
+
+#[proc_macro_derive(Inertia, attributes(inertia))]
+pub fn inertia(input: TokenStream) -> TokenStream {
+    expand(input, inertia::expand)
 }
 
 #[proc_macro_attribute]

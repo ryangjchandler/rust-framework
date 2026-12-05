@@ -47,6 +47,8 @@
 //! [`config::inertia::Inertia::ssr`](crate::config::inertia::Inertia::ssr) is on, such as with
 //! `INERTIA_SSR=true`.
 
+#[doc(hidden)]
+pub use laravel_http::inertia::{__Component, __render, __shared};
 #[doc(inline)]
 pub use laravel_http::inertia::{
     Adapter, AssertablePage, ChannelType, Config, HttpResponse, Inertia, IntoProp, IntoProps, LiveChannel,
@@ -55,3 +57,11 @@ pub use laravel_http::inertia::{
     middleware, null, on, on_channel, once, optional, preserve_fragment, props, render, scroll, scroll_with, share,
     try_lazy,
 };
+pub use laravel_http::inertia::{Always, Deferred, Lazy, Merge, Once, Optional};
+/// Render a struct of props as a page component, so a handler returns the struct itself.
+///
+/// `#[inertia("Posts/Show")]` names the component, and the struct gets a `COMPONENT` constant.
+/// `#[inertia(shared)]` marks the props that `share` returns instead, which convert into
+/// [`Props`] with `.into()`. With the `wayfinder` feature, `wayfinder:generate` lists each page
+/// with its props in `inertia.ts`.
+pub use laravel_rust_http_macros::Inertia;

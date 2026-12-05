@@ -29,6 +29,10 @@ use crate::http::{IntoMiddleware, MiddlewareGroup, Next, Request};
 use crate::session::Flash;
 use crate::view::{Html, View, ViewData};
 
+mod typed;
+
+pub use self::typed::{__Component, __render, __shared, Always, Deferred, Lazy, Merge, Once, Optional};
+
 /// Handles Inertia requests. Every method has a default, so you override only the methods you
 /// need, such as [`share`](Self::share) to share props with every page.
 ///
