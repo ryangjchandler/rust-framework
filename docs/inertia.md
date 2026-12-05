@@ -6,6 +6,7 @@
     - [Using another root view](#using-another-root-view)
 - [Rendering pages](#rendering-pages)
     - [Props](#props)
+    - [Page props structs](#page-props-structs)
     - [Deferred props](#deferred-props)
     - [Load when visible](#load-when-visible)
     - [Lazy and other props](#lazy-deferred-and-other-props)
@@ -222,19 +223,75 @@ inertia::render("Users/Show", props! {
 })
 ```
 
-If you prefer typed structs, you may pass any `Serialize` struct to `inertia::render` instead of `props!`:
-
-```rust
-#[derive(Serialize)]
-struct ShowProps {
-    user: User,
-    can_edit: bool,
-}
-
-inertia::render("Users/Show", ShowProps { user, can_edit: true })
-```
+If you prefer typed structs, you may pass any `Serialize` struct to `inertia::render` instead of `props!`, or let the struct render its page itself, as [Page props structs](#page-props-structs) shows.
 
 Every prop is sent to the browser and visible to anyone inspecting the page. Send only what the page needs and mark private model fields with `#[serde(skip)]`. `PasswordHash` and `RememberToken` don't implement `Serialize`, so they can never be exposed in props by accident.
+
+<a name="page-props-structs"></a>
+### Page props structs
+
+A page's props may also be a struct that knows which page it renders. Add `Inertia` next to `Serialize`, name the page component with `#[inertia(..)]`, and return the struct from your handler:
+
+```rust
+use laravel::inertia::Inertia;
+use serde::Serialize;
+
+use crate::models::Post;
+
+#[derive(Serialize, Inertia)]
+#[inertia("Posts/Show")]
+pub struct ShowProps {
+    pub post: Post,
+    pub can_edit: bool,
+}
+
+pub async fn show(post: Post) -> ShowProps {
+    ShowProps { post, can_edit: true }
+}
+```
+
+Returning `ShowProps` renders `Posts/Show` exactly as `inertia::render("Posts/Show", ..)` would, and `ShowProps::COMPONENT` holds the component's name. Fields are named as Serde names them, so `#[serde(rename_all = "camelCase")]` sends `can_edit` as `canEdit`. A handler may also return `laravel::Result<ShowProps>` and use `?`.
+
+To flash data or change the status, turn the props into a `Page` first:
+
+```rust
+use laravel::inertia::Page;
+
+pub async fn show(post: Post) -> Page {
+    Page::from(ShowProps { post, can_edit: true }).flash("toast", "Welcome back!")
+}
+```
+
+Props that load later, such as [deferred props](#deferred-props), are fields too. Wrap the field's type in `Deferred`, `Optional`, `Lazy`, `Once`, `Always`, or `Merge`, and fill it with the matching helper, followed by `.into()`:
+
+```rust
+use laravel::inertia::{self, Deferred, Inertia, Optional};
+
+use crate::models::{Comment, Post};
+
+#[derive(Serialize, Inertia)]
+#[inertia("Posts/Show")]
+pub struct ShowProps {
+    pub post: Post,
+    pub comments: Deferred<Vec<Comment>>,
+    pub related: Optional<Vec<Post>>,
+}
+
+pub async fn show(post: Post) -> ShowProps {
+    let post_id = post.id;
+
+    ShowProps {
+        post,
+        comments: inertia::defer(async move || {
+            Comment::query().filter(Comment::post_id.eq(post_id)).get().await
+        })
+        .into(),
+        related: inertia::optional(async move || Post::query().limit(3).get().await).into(),
+    }
+}
+```
+
+Laravel doesn't check that the helper's value matches the field's type, such as `Vec<Comment>` above. The field's type describes the prop for [Wayfinder](wayfinder.md#inertia-pages), which writes `ShowProps` as a TypeScript type in which `comments` and `related` are optional, because the first response leaves them out. These fields must belong to the page's props themselves, not to a value inside them.
 
 <a name="deferred-props"></a>
 ### Deferred props
@@ -396,6 +453,37 @@ async fn share(&self, request: &Request) -> laravel::Result<Props> {
     })
 }
 ```
+
+Shared data may be a struct too. Add `Inertia` with `#[inertia(shared)]`, and turn the struct into props with `.into()`. Fields such as `Lazy` work as they do on [page props structs](#page-props-structs):
+
+```rust
+use laravel::inertia::{self, Inertia, Lazy, Props};
+
+#[derive(Serialize, Inertia)]
+#[inertia(shared)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedProps {
+    pub user: Option<User>,
+    pub cart_count: Lazy<usize>,
+}
+
+impl inertia::Middleware for HandleInertiaRequests {
+    async fn share(&self, request: &Request) -> laravel::Result<Props> {
+        let session = request.session()?.clone();
+
+        Ok(SharedProps {
+            user: request.user().await?,
+            cart_count: inertia::lazy(async move || {
+                session.get::<Vec<String>>("cart").unwrap_or_default().len()
+            })
+            .into(),
+        }
+        .into())
+    }
+}
+```
+
+With [Wayfinder](wayfinder.md#inertia-pages), each page's TypeScript type then includes the shared props. `share` still returns `Props`, so nothing checks that it returns this struct: mark one struct as shared, and return it from `share`.
 
 Because `share` reads the authenticated user before your handler runs, always redirect after logging a user in or out so the next page receives the updated user.
 
@@ -966,6 +1054,12 @@ async fn the_user_page_shows_the_user(app: Application) {
         .equals("user.name", "Taylor")
         .missing("user.password");
 }
+```
+
+For a page that a [page props struct](#page-props-structs) renders, `assert_page::<ShowProps>()` asserts the struct's component:
+
+```rust
+app.get("/posts/1").await.assert_page::<ShowProps>().has("post");
 ```
 
 Prop paths support "dot" notation, such as `user.name` or `users.0.name`. Calling `component(...)` also verifies that a matching page file exists in `resources/js/pages`, so a misspelled component name fails the test.

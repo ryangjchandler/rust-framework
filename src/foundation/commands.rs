@@ -155,15 +155,21 @@ struct WayfinderGenerate {
 impl WayfinderGenerate {
     async fn handle(self, app: &Application, console: &mut Console) -> crate::Result<u8> {
         use crate::ErrorContext as _;
-        use crate::routing::wayfinder::{generate, sync};
+        use crate::routing::wayfinder::{generate, missing_pages, sync};
 
-        let files = match generate(app.routes(), &app.config().app.base_path) {
+        let base_path = &app.config().app.base_path;
+        let files = match generate(app.routes(), base_path) {
             Ok(files) => files,
             Err(error) => {
                 console.error(error);
                 return Ok(1);
             }
         };
+        for component in missing_pages(base_path) {
+            console.warn(format!(
+                "The page component `{component}` has no page file, such as `resources/js/pages/{component}.tsx`."
+            ));
+        }
         let changes = sync(&self.path, &files, !self.check)
             .with_context(|| format!("failed to generate TypeScript in `{}`", self.path.display()))?;
 

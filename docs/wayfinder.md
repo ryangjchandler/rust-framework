@@ -14,6 +14,7 @@
 - [Models and enums](#models-and-enums)
 - [Form input](#form-input)
 - [Page props and other data](#page-props-and-other-data)
+    - [Inertia pages](#inertia-pages)
 - [Environment variables](#environment-variables)
 - [Matching your JSON](#matching-your-json)
 - [Leaving things out](#leaving-things-out)
@@ -356,6 +357,56 @@ impl TypeScript for Cents {
     }
 }
 ```
+
+<a name="inertia-pages"></a>
+### Inertia pages
+
+When a struct of page props also derives `Inertia`, as [Inertia's guide](inertia.md#page-props-structs) shows, Wayfinder knows which page it renders. The struct is still written under its own name, next to where it's defined, and `inertia.ts` lists every page by its component, with the props that every page shares:
+
+```rust
+#[derive(Serialize, Wayfinder, Inertia)]
+#[inertia("Posts/Show")]
+#[serde(rename_all = "camelCase")]
+pub struct ShowProps {
+    pub post: Post,
+    pub can_edit: bool,
+    pub comments: Deferred<Vec<Comment>>,
+}
+
+#[derive(Serialize, Wayfinder, Inertia)]
+#[inertia(shared)]
+pub struct SharedProps {
+    pub name: String,
+}
+```
+
+```ts
+// handlers/posts.ts
+export type ShowProps = {
+    post: Post;
+    canEdit: boolean;
+    comments?: Comment[];
+};
+
+// inertia.ts
+export type Pages = {
+    "Posts/Show": SharedProps & ShowProps;
+};
+
+export type PageProps<Component extends keyof Pages> = Pages[Component];
+```
+
+`Deferred` and `Optional` props are optional, since the first response leaves them out. `Lazy`, `Once`, `Always`, and `Merge` props have the type they wrap. Your page component can then take its props by its own name:
+
+```tsx
+import type { PageProps } from "@/wayfinder/inertia";
+
+export default function Show({ post, canEdit, name }: PageProps<"Posts/Show">) {
+    // ...
+}
+```
+
+A handler that returns `ShowProps`, or `laravel::Result<ShowProps>`, names its page in its route function's comment, as `@page Posts/Show`. And when your application has a `resources/js/pages` directory, `wayfinder:generate` warns about each page component without a page file there, such as `resources/js/pages/Posts/Show.tsx`.
 
 <a name="environment-variables"></a>
 ## Environment variables
